@@ -18,6 +18,9 @@ Run all tests with one command.
 python -m unittest -v
 ```
 
+In VS Code, open the project folder and press **Ctrl+Shift+B** to run the tests.
+Use **Terminal → Run Task → Run checker example** to see the JSON output.
+
 ## Examples
 
 All three answers use `examples/policy.txt`.
