@@ -4,7 +4,7 @@ import sys
 import unittest
 from pathlib import Path
 
-from checker import check
+from checker import check, claims
 
 ROOT = Path(__file__).resolve().parent
 EXAMPLES = ROOT / "examples"
@@ -33,6 +33,15 @@ class CheckerTests(unittest.TestCase):
         self.assertEqual(check("Policy.", "  "), [])
         self.assertEqual(check("", "Free gifts.")[0].verdict, "unsupported")
 
+    def test_hindi_matras_are_kept(self):
+        self.assertNotEqual(check("दिन", "दान")[0].verdict, "supported")
+        self.assertEqual(claims("दिन। दान।"), ["दिन।", "दान।"])
+    def test_contractions(self):
+        result = check("Support was not open.", "Support wasn't open.")
+        self.assertEqual(result[0].verdict, "supported")
+
+        result = check("Support wasn't open.", "Support was open.")
+        self.assertEqual(result[0].verdict, "contradicted")
     def test_cli(self):
         run = subprocess.run([sys.executable, str(ROOT / "checker.py"),
                               str(EXAMPLES / "policy.txt"), str(EXAMPLES / "supported.txt")],
@@ -40,5 +49,37 @@ class CheckerTests(unittest.TestCase):
         self.assertEqual(json.loads(run.stdout)[0]["verdict"], "supported")
 
 
+    def test_normalized_paraphrases(self):
+        policy = (EXAMPLES / "policy.txt").read_text(encoding="utf-8")
+        for answer in ("You can return items within 30 days.",
+                       "Refunds are issued within five business days.",
+                       "Shipping fees are non-refundable.",
+                       "Yes. Returns are accepted within 30 days."):
+            with self.subTest(answer=answer):
+                result = check(policy, answer)
+                self.assertEqual(len(result), 1)
+                self.assertEqual(result[0].verdict, "supported")
+                self.assertEqual(result[0].action, "pass")
+
+    def test_actions_and_shipping_conflict(self):
+        policy = (EXAMPLES / "policy.txt").read_text(encoding="utf-8")
+        cases = [
+            ("Refunds are issued within 5 business days and include shipping fees.", "contradicted", "fail"),
+            ("Refunds are issued within 5 business days and are paid by bank transfer.", "partial", "review"),
+            ("Customers receive free gift wrapping.", "unsupported", "fail"),
+        ]
+        for answer, verdict, action in cases:
+            with self.subTest(answer=answer):
+                result = check(policy, answer)[0]
+                self.assertEqual((result.verdict, result.action), (verdict, action))
+
+    def test_exam(self):
+        from exam import score
+
+        policy = (EXAMPLES / "policy.txt").read_text(encoding="utf-8")
+        result = score(policy)
+        self.assertEqual(result["total"], 15)
+        self.assertEqual(result["false_supported"], 0)
+        self.assertEqual(result["correct"], 15, result["misses"])
 if __name__ == "__main__":
     unittest.main()

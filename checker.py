@@ -1,10 +1,18 @@
-"""Small, deterministic reference-grounding checker for policy answers."""
+"""Deterministic checks for claims in support answers."""
 
 import argparse
 import json
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
+
+
+ACTIONS = {
+    "supported": "pass",
+    "partial": "review",
+    "contradicted": "fail",
+    "unsupported": "fail",
+}
 
 
 @dataclass(frozen=True)
@@ -13,29 +21,48 @@ class Verdict:
     verdict: str
     evidence: str | None
     reason: str
+    action: str = field(init=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "action", ACTIONS[self.verdict])
 
 
 def claims(text: str) -> list[str]:
     """Split on sentence boundaries, semicolons, and newlines."""
-    return [part.strip() for part in re.split(r"(?<=[.!?])\s+|[;\n]+", text)
+    return [part.strip() for part in re.split(r"(?<=[.!?।])\s+|[;\n]+", text)
             if part.strip()]
 
 
+NUMBER_WORDS = dict(zip(
+    "zero one two three four five six seven eight nine ten".split(),
+    map(str, range(11)),
+))
+
+
 def tokens(text: str) -> tuple[str, ...]:
-    """Normalize case, punctuation and a few common contractions."""
+    """Normalize a small set of known equivalent forms."""
     text = text.lower().replace("’", "'")
     for short, full in (("can't", "cannot"), ("won't", "will not"),
                         ("isn't", "is not"), ("aren't", "are not"),
                         ("don't", "do not"), ("doesn't", "does not")):
         text = re.sub(r"\b" + re.escape(short) + r"\b", full, text)
-    words = re.findall(r"[+-]?\d+(?:\.\d+)?|[^\W\d_]+|[$€£%]", text)
+    text = text.replace("n't", " not")
+    text = re.sub(r"\bnon[- ]refundable\b", "not refundable", text)
+    # Only rewrite this specific return policy phrase.
+    text = re.sub(r"^you can return items\b", "returns are accepted", text)
+    text = re.sub(
+        r"\b(" + "|".join(NUMBER_WORDS) + r")(?=\s+(?:business\s+)?(?:days?|weeks?|months?|years?|hours?|minutes?)\b)",
+        lambda match: NUMBER_WORDS[match.group(1)],
+        text,
+    )
+    words = re.findall(r"[+-]?\d+(?:\.\d+)?|(?:[^\W\d_]|[\u0900-\u0963])+|[$€£%]", text)
     if text.rstrip().endswith("?"):
         words.append("?")
     return tuple(words)
 
 
 def contradiction(a: tuple[str, ...], b: tuple[str, ...]) -> bool:
-    """Detect only a changed number or negation in an otherwise identical frame."""
+    """Detect a changed number or negation in otherwise identical wording."""
     def without_negation(words: tuple[str, ...]) -> tuple[str, ...]:
         return tuple(w for w in words if w not in {"not", "never"})
 
@@ -48,11 +75,23 @@ def contradiction(a: tuple[str, ...], b: tuple[str, ...]) -> bool:
             or numbers(a) == numbers(b) and a != b)
 
 
+def shipping_conflict(claim: str, facts: list[tuple[str, tuple[str, ...]]]) -> str | None:
+    """Recognize the specific case of a refund including nonrefundable shipping."""
+    if not re.search(r"\brefunds?\b.*\band include shipping fees\b", claim, re.I):
+        return None
+    expected = tokens("Shipping fees are not refundable.")
+    return next((sentence for sentence, words in facts if words == expected), None)
+
+
 def check(reference: str, answer: str) -> list[Verdict]:
-    """Check each answer claim against the supplied reference only."""
+    """Check each answer claim against the supplied reference."""
     facts = [(s, tokens(s)) for s in claims(reference) if tokens(s)]
+    parts = claims(answer)
     results = []
-    for claim in claims(answer):
+    for claim in parts:
+        # A leading "Yes." before a statement is conversational filler.
+        if len(parts) > 1 and re.fullmatch(r"yes[.!]?", claim, re.I):
+            continue
         words = tokens(claim)
         if not words:
             continue
@@ -60,12 +99,16 @@ def check(reference: str, answer: str) -> list[Verdict]:
         if exact is not None:
             results.append(Verdict(claim, "supported", exact, "Normalized text matches."))
             continue
+        shipping = shipping_conflict(claim, facts)
+        if shipping is not None:
+            results.append(Verdict(claim, "contradicted", shipping,
+                                   "The claim includes shipping fees, which the policy excludes from refunds."))
+            continue
         opposite = next((s for s, t in facts if contradiction(words, t)), None)
         if opposite is not None:
             results.append(Verdict(claim, "contradicted", opposite,
                                    "The same wording changes a number or negation."))
             continue
-        # Overlap is a hint for review, never proof of support.
         ranked = [(len(set(words) & set(t)) / max(len(set(words)), len(set(t))), s)
                   for s, t in facts]
         score, evidence = max(ranked, default=(0.0, ""), key=lambda item: item[0])

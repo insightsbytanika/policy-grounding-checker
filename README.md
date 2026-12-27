@@ -1,44 +1,58 @@
 # Grounded or not
 
-A small, offline checker for support answers against a policy document. It returns a verdict, a reference excerpt when available, and a short reason for each claim.
+A Python checker compares support answers with a policy. Each claim gets a verdict, evidence when available, a reason, and an action.
 
 ## Run
 
-Requires Python 3.10 or newer. No installation or API key is needed.
+Requires Python 3.10 or newer. No API key or installation is needed.
 
-```sh
+~~~sh
 python checker.py examples/policy.txt examples/partial.txt
-```
-
-The command prints JSON. Use any two UTF-8 text files in place of the examples. The Python entry point is `check(reference, answer)` in `checker.py`.
-
-Run all tests with one command.
-
-```sh
 python -m unittest -v
-```
+python exam.py
+~~~
 
-In VS Code, open the project folder and press **Ctrl+Shift+B** to run the tests.
-Use **Terminal → Run Task → Run checker example** to see the JSON output.
+In VS Code, Ctrl+Shift+B runs the tests. The checker accepts two UTF-8 files.
 
-## Examples
+## Example output
 
-All three answers use `examples/policy.txt`.
+~~~json
+{
+  "claim": "Refunds are issued within 5 business days and are paid by bank transfer.",
+  "verdict": "partial",
+  "evidence": "Refunds are issued within 5 business days.",
+  "reason": "Some words overlap; the full claim is unverified.",
+  "action": "review"
+}
+~~~
 
-| Answer file | Expected verdict | Why |
-| --- | --- | --- |
-| `supported.txt` | supported | The return window matches the policy. |
-| `unsupported.txt` | unsupported | The policy says nothing about gift wrapping. |
-| `partial.txt` | partial | The refund timing matches, but the added shipping-fee claim is unverified. |
+The CLI prints a JSON array of these objects.
 
-The checker can also return `contradicted` for a changed number or negation in otherwise identical wording.
+| Verdict | Action |
+| --- | --- |
+| supported | pass |
+| partial | review |
+| contradicted | fail |
+| unsupported | fail |
 
 ## How it works
 
-The checker splits text at sentence boundaries, semicolons, and line breaks. It normalizes case, punctuation and a few contractions. An exact normalized match is supported. A change in a number or negation in the same wording is treated as a contradiction. Otherwise, a word-set overlap of at least 0.5 yields partial with the closest reference sentence for review. Lower overlap yields unsupported.
+The checker splits text into sentences and compares normalized words. It handles a few English paraphrases, numbers before time units, contractions, and Hindi vowel marks. A limited rule catches refunds that include nonrefundable shipping fees. A leading standalone “Yes.” is skipped when another claim follows.
 
-## Limits and next step
+## What I broke and fixed
 
-This is a lexical baseline. Paraphrases can be missed, unrelated sentences can share enough words to be marked partial, and compound claims are not split at conjunctions. Numeric and negation rules can also misread context. A partial verdict means the whole claim needs review, even when some wording matches. The checker does not verify facts outside the reference or detect omitted required facts.
+A Claude review shared during this project flagged that the original word pattern dropped Hindi vowel marks. That could make दिन and दान look the same. I kept Devanagari marks in tokens and added a regression test. I also added a test for contractions such as wasn't.
 
-I would next evaluate a clause-level entailment approach on a labeled set of real policy questions, measuring false supported verdicts before deploying it.
+The review highlighted wording changes such as five versus 5 and non-refundable versus not refundable. I added narrow normalization rules and labeled examples for these cases.
+
+## Exam
+
+The 15 answers in exam.py have manually assigned labels. Run python exam.py to see the number correct, the number incorrectly called supported, and any misses. The labels use examples/policy.txt.
+
+This is a small development set used to guide the fixes. Its score is not an estimate of performance on unseen policies.
+
+## Limits and one thing I would change
+
+This is a word based baseline. It can miss paraphrases, misread context, and mark unrelated text as partial. The shipping rule and paraphrases cover specific wording. General compound claims and omitted facts are not handled. A pass is a text match under these rules.
+
+I would next evaluate clause level entailment on a separate labeled set of real policy questions, focusing on false supported results.
