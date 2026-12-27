@@ -34,6 +34,11 @@ def claims(text: str) -> list[str]:
             if part.strip()]
 
 
+def answer_claims(text: str) -> list[str]:
+    """Split answer clauses at semicolons as well as sentence endings."""
+    return [part for segment in text.split(";") for part in claims(segment)]
+
+
 NUMBER = re.compile(r"[+-]?\d+(?:\.\d+)?")
 
 
@@ -118,7 +123,7 @@ def shipping_conflict(claim: str, facts: list[tuple[str, tuple[str, ...]]]) -> s
 def check(reference: str, answer: str) -> list[Verdict]:
     """Check each answer claim against the supplied reference."""
     facts = [(s, tokens(s)) for s in claims(reference) if tokens(s)]
-    parts = claims(answer)
+    parts = answer_claims(answer)
     results = []
     for claim in parts:
         # A leading "Yes." before a statement is conversational filler.
@@ -160,7 +165,7 @@ def missing_required_facts(reference: str, answer: str, required_facts: list[str
     Matching uses the same normalization as the claim checker.
     """
     policy_tokens = {tokens(part) for part in claims(reference) if tokens(part)}
-    answer_tokens = {tokens(part) for part in claims(answer) if tokens(part)}
+    answer_tokens = {tokens(part) for part in answer_claims(answer) if tokens(part)}
     seen = set()
     missing = []
     for fact in required_facts:
