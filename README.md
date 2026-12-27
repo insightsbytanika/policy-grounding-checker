@@ -41,7 +41,7 @@ The checker splits text into sentences and compares normalized words. It handles
 
 ## What I broke and fixed
 
-A Claude review shared during this project flagged that the original word pattern dropped Hindi vowel marks. That could make दिन and दान look the same. I kept Devanagari marks in tokens and added a regression test. I also added a test for contractions such as wasn't.
+I shared a review that flagged that the original word pattern dropped Hindi vowel marks. That could make दिन and दान look the same. I kept Devanagari marks in tokens and added a regression test. I also added a test for contractions such as wasn't.
 
 The review highlighted wording changes such as five versus 5 and non-refundable versus not refundable. I added narrow normalization rules and labeled examples for these cases.
 
