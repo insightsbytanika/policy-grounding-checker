@@ -22,7 +22,7 @@ class CheckerTests(unittest.TestCase):
 
     def test_multiple_claims_and_contradictions(self):
         policy = "Returns are accepted within 30 days. Shipping fees are not refundable."
-        result = check(policy, "Returns are accepted within 60 days; Shipping fees are refundable.")
+        result = check(policy, "Returns are accepted within 60 days. Shipping fees are refundable.")
         self.assertEqual([v.verdict for v in result], ["contradicted", "contradicted"])
 
     def test_normalization_and_empty_input(self):
@@ -106,5 +106,20 @@ class CheckerTests(unittest.TestCase):
         self.assertEqual(output["missing_required_facts"],
                          ["Refunds are issued within 5 business days.",
                           "Shipping fees are not refundable."])
+    def test_marks_symbols_and_conditions_are_preserved(self):
+        cases = [
+            ("दिन", "दान"),
+            ("দিন", "দান"),
+            ("₹500", "500"),
+            ("<5 days", "5 days"),
+            ("Returns are accepted within 30 days; only for unopened items.",
+             "Returns are accepted within 30 days."),
+        ]
+        for policy, answer in cases:
+            with self.subTest(policy=policy, answer=answer):
+                self.assertNotEqual(check(policy, answer)[0].verdict, "supported")
+        self.assertEqual(claims("Returns within 30 days; only for unopened items."),
+                         ["Returns within 30 days; only for unopened items."])
+
 if __name__ == "__main__":
     unittest.main()

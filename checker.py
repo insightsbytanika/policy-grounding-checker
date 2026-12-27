@@ -3,6 +3,7 @@
 import argparse
 import json
 import re
+import unicodedata
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -28,9 +29,40 @@ class Verdict:
 
 
 def claims(text: str) -> list[str]:
-    """Split on sentence boundaries, semicolons, and newlines."""
-    return [part.strip() for part in re.split(r"(?<=[.!?।])\s+|[;\n]+", text)
+    """Split only at sentence endings; keep conditions with their claims."""
+    return [part.strip() for part in re.split(r"(?<=[.!?।])\s+", text)
             if part.strip()]
+
+
+NUMBER = re.compile(r"[+-]?\d+(?:\.\d+)?")
+
+
+def lexemes(text: str) -> tuple[str, ...]:
+    """Keep Unicode marks, currency signs and comparison operators."""
+    words = []
+    index = 0
+    while index < len(text):
+        number = NUMBER.match(text, index)
+        if number:
+            words.append(number.group())
+            index = number.end()
+            continue
+        char = text[index]
+        if char.isalpha() or unicodedata.category(char).startswith("M"):
+            end = index + 1
+            while end < len(text) and (text[end].isalpha()
+                                      or unicodedata.category(text[end]).startswith("M")):
+                end += 1
+            words.append(text[index:end])
+            index = end
+            continue
+        if (unicodedata.category(char).startswith("S") or char in "<>=/%()[]{};+-"
+                or char == "!" and text[index:index + 2] == "!="
+                or char == "," and index > 0 and index + 1 < len(text)
+                and text[index - 1].isdigit() and text[index + 1].isdigit()):
+            words.append(char)
+        index += 1
+    return tuple(words)
 
 
 NUMBER_WORDS = dict(zip(
@@ -41,7 +73,7 @@ NUMBER_WORDS = dict(zip(
 
 def tokens(text: str) -> tuple[str, ...]:
     """Normalize a small set of known equivalent forms."""
-    text = text.lower().replace("’", "'")
+    text = unicodedata.normalize("NFC", text.lower().replace("’", "'"))
     for short, full in (("can't", "cannot"), ("won't", "will not"),
                         ("isn't", "is not"), ("aren't", "are not"),
                         ("don't", "do not"), ("doesn't", "does not")):
@@ -55,7 +87,7 @@ def tokens(text: str) -> tuple[str, ...]:
         lambda match: NUMBER_WORDS[match.group(1)],
         text,
     )
-    words = re.findall(r"[+-]?\d+(?:\.\d+)?|(?:[^\W\d_]|[\u0900-\u0963])+|[$€£%]", text)
+    words = list(lexemes(text))
     if text.rstrip().endswith("?"):
         words.append("?")
     return tuple(words)
