@@ -121,5 +121,16 @@ class CheckerTests(unittest.TestCase):
         self.assertEqual(claims("Returns within 30 days; only for unopened items."),
                          ["Returns within 30 days; only for unopened items."])
 
+    def test_answer_semicolons_split_claims(self):
+        policy = "Returns are accepted within 30 days. Shipping fees are not refundable."
+        result = check(policy, "Returns are accepted within 30 days; shipping is free.")
+        self.assertEqual([v.verdict for v in result], ["supported", "unsupported"])
+        self.assertEqual([v.action for v in result], ["pass", "fail"])
+
+    def test_policy_semicolons_keep_conditions(self):
+        policy = "Returns are accepted within 30 days; only for unopened items."
+        result = check(policy, "Returns are accepted within 30 days.")
+        self.assertNotEqual(result[0].verdict, "supported")
+
 if __name__ == "__main__":
     unittest.main()
