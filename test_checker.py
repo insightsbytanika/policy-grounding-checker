@@ -81,5 +81,30 @@ class CheckerTests(unittest.TestCase):
         self.assertEqual(result["total"], 15)
         self.assertEqual(result["false_supported"], 0)
         self.assertEqual(result["correct"], 15, result["misses"])
+    def test_missing_required_facts(self):
+        from checker import missing_required_facts
+
+        policy = (EXAMPLES / "policy.txt").read_text(encoding="utf-8")
+        required = ["Returns are accepted within 30 days.",
+                    "Refunds are issued within 5 business days.",
+                    "Shipping fees are not refundable."]
+        answer = "You can return items within 30 days. Shipping fees are non-refundable."
+        self.assertEqual(missing_required_facts(policy, answer, required), [required[1]])
+        self.assertEqual(missing_required_facts(policy, "", required), required)
+        self.assertEqual(missing_required_facts(policy, answer, []), [])
+        with self.assertRaises(ValueError):
+            missing_required_facts(policy, answer, ["Customers receive free gifts."])
+
+    def test_required_facts_cli(self):
+        run = subprocess.run(
+            [sys.executable, str(ROOT / "checker.py"), str(EXAMPLES / "policy.txt"),
+             str(EXAMPLES / "supported.txt"), "--required-facts", str(EXAMPLES / "required.txt")],
+            capture_output=True, text=True, check=True,
+        )
+        output = json.loads(run.stdout)
+        self.assertEqual(output["claims"][0]["action"], "pass")
+        self.assertEqual(output["missing_required_facts"],
+                         ["Refunds are issued within 5 business days.",
+                          "Shipping fees are not refundable."])
 if __name__ == "__main__":
     unittest.main()

@@ -121,18 +121,50 @@ def check(reference: str, answer: str) -> list[Verdict]:
     return results
 
 
+def missing_required_facts(reference: str, answer: str, required_facts: list[str]) -> list[str]:
+    """Find required policy statements absent from the answer.
+
+    Each required fact must be one complete statement supported by the policy.
+    Matching uses the same normalization as the claim checker.
+    """
+    policy_tokens = {tokens(part) for part in claims(reference) if tokens(part)}
+    answer_tokens = {tokens(part) for part in claims(answer) if tokens(part)}
+    seen = set()
+    missing = []
+    for fact in required_facts:
+        fact = fact.strip()
+        if not fact:
+            continue
+        words = tokens(fact)
+        if len(claims(fact)) != 1 or not words or words not in policy_tokens:
+            raise ValueError(f"Required fact is not a supported policy statement: {fact}")
+        if words not in seen and words not in answer_tokens:
+            missing.append(fact)
+        seen.add(words)
+    return missing
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", type=Path, help="UTF-8 reference text file")
     parser.add_argument("answer", type=Path, help="UTF-8 answer text file")
+    parser.add_argument("--required-facts", type=Path,
+                        help="UTF-8 file with one required policy statement per line")
     args = parser.parse_args()
     try:
         reference = args.reference.read_text(encoding="utf-8-sig")
         answer = args.answer.read_text(encoding="utf-8-sig")
-    except (OSError, UnicodeError) as exc:
+        results = [asdict(v) for v in check(reference, answer)]
+        output = results
+        if args.required_facts is not None:
+            required = args.required_facts.read_text(encoding="utf-8-sig").splitlines()
+            output = {
+                "claims": results,
+                "missing_required_facts": missing_required_facts(reference, answer, required),
+            }
+    except (OSError, UnicodeError, ValueError) as exc:
         parser.error(str(exc))
-    print(json.dumps([asdict(v) for v in check(reference, answer)], indent=2, ensure_ascii=False))
-
+    print(json.dumps(output, indent=2, ensure_ascii=False))
 
 if __name__ == "__main__":
     main()

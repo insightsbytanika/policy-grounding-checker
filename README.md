@@ -53,6 +53,17 @@ This is a small development set used to guide the fixes. Its score is not an est
 
 ## Limits and one thing I would change
 
-This is a word based baseline. It can miss paraphrases, misread context, and mark unrelated text as partial. The shipping rule and paraphrases cover specific wording. General compound claims and omitted facts are not handled. A pass is a text match under these rules.
+This is a word based baseline. It can miss paraphrases, misread context, and mark unrelated text as partial. The shipping rule and paraphrases cover specific wording. General compound claims are not handled. Required fact coverage uses explicit lists. A pass is a text match under these rules.
 
 I would next evaluate clause level entailment on a separate labeled set of real policy questions, focusing on false supported results.
+## Required facts
+
+To check for omissions, supply a file with one required policy statement per line.
+
+~~~sh
+python checker.py examples/policy.txt examples/supported.txt --required-facts examples/required.txt
+~~~
+
+With this option the JSON contains claims and missing_required_facts. The example answer covers the return window and omits the refund timing and shipping rule. Required statements must match a policy statement after normalization. An invalid requirement produces a CLI error.
+
+The checker compares whole normalized statements. A required fact embedded in a longer sentence may still be flagged as missing and needs human review.

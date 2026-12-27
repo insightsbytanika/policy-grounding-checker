@@ -24,3 +24,6 @@ python exam.py
 ## One thing I would change
 
 I would use a separate set of real policy questions to measure false supported results on unseen examples. The current exam is small and was used while developing the rules.
+## Checking missing facts
+
+I added an optional list of required policy statements. The checker flags statements it cannot find in the answer. Whole sentence matching can flag facts embedded in longer sentences, so those cases need review.
