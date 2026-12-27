@@ -132,5 +132,44 @@ class CheckerTests(unittest.TestCase):
         result = check(policy, "Returns are accepted within 30 days.")
         self.assertNotEqual(result[0].verdict, "supported")
 
+    def test_numbered_answer_lists_preserve_decimals(self):
+        from checker import missing_required_facts
+
+        policy = "Returns are accepted within 30 days. The limit is 2.5 days."
+        answer = "1. Returns are accepted within 30 days.\n2) The limit is 2.5 days."
+        result = check(policy, answer)
+        self.assertEqual([v.verdict for v in result], ["supported", "supported"])
+        self.assertEqual(result[1].claim, "The limit is 2.5 days.")
+        self.assertEqual(missing_required_facts(policy, answer, ["The limit is 2.5 days."]), [])
+
+    def test_policy_lead_in_applies_only_to_its_list(self):
+        from checker import missing_required_facts
+
+        policy = ("Only for unopened items:\n"
+                  "- Returns are accepted within 30 days.\n"
+                  "- Exchanges are accepted within 10 days.\n"
+                  "\nShipping is free.\n"
+                  "Support is open.")
+        for answer in ("Returns are accepted within 30 days.",
+                       "Exchanges are accepted within 10 days."):
+            with self.subTest(answer=answer):
+                self.assertNotEqual(check(policy, answer)[0].verdict, "supported")
+        self.assertEqual(check(policy, "Shipping is free.")[0].verdict, "supported")
+        self.assertEqual(check(policy, "Support is open.")[0].verdict, "supported")
+        with self.assertRaises(ValueError):
+            missing_required_facts(policy, "", ["Returns are accepted within 30 days."])
+        self.assertEqual(missing_required_facts(
+            policy, "Shipping is free.", ["Shipping is free."]), [])
+
+    def test_required_facts_with_list_lead_in(self):
+        from checker import missing_required_facts
+
+        policy = "Only for unopened items:\n- Returns are accepted within 30 days."
+        required = ["Only for unopened items: Returns are accepted within 30 days."]
+        answer = "Only for unopened items:\n1. Returns are accepted within 30 days."
+        self.assertEqual(missing_required_facts(policy, answer, required), [])
+        self.assertEqual(missing_required_facts(
+            policy, "Returns are accepted within 30 days.", required), required)
+
 if __name__ == "__main__":
     unittest.main()

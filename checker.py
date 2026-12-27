@@ -28,16 +28,62 @@ class Verdict:
         object.__setattr__(self, "action", ACTIONS[self.verdict])
 
 
+LIST_MARKER = re.compile(r"^[ \t]*(?:[-*\u2022]|\d+[.)])[ \t]+")
+
+
+def _sentences(text: str) -> list[str]:
+    return [part.strip() for part in re.split(r"(?<=[.!?\u0964])\s+", text)
+            if part.strip()]
+
+
+def _split_claims(text: str, *, policy: bool) -> list[str]:
+    parts = []
+    paragraph = []
+    lead_in = ""
+    lead_used = False
+
+    def flush_paragraph() -> None:
+        parts.extend(_sentences("\n".join(paragraph)))
+        paragraph.clear()
+
+    def clear_lead() -> None:
+        nonlocal lead_in, lead_used
+        if lead_in and not lead_used:
+            parts.extend(_sentences(lead_in))
+        lead_in = ""
+        lead_used = False
+
+    for line in text.splitlines():
+        marker = LIST_MARKER.match(line)
+        if marker:
+            flush_paragraph()
+            for item in _sentences(line[marker.end():]):
+                parts.append(f"{lead_in} {item}" if lead_in else item)
+            lead_used = bool(lead_in)
+        elif not line.strip():
+            flush_paragraph()
+            clear_lead()
+        elif policy and line.rstrip().endswith(":"):
+            flush_paragraph()
+            clear_lead()
+            lead_in = line.strip()
+        else:
+            clear_lead()
+            paragraph.append(line)
+    flush_paragraph()
+    clear_lead()
+    return parts
+
+
 def claims(text: str) -> list[str]:
-    """Split sentences and list items while keeping policy conditions together."""
-    items = re.split(r"(?m)^[ \t]*[-*\u2022][ \t]+", text)
-    return [part.strip() for item in items
-            for part in re.split(r"(?<=[.!?\u0964])\s+", item) if part.strip()]
+    """Split policy claims, retaining a list's preceding condition."""
+    return _split_claims(text, policy=True)
 
 
 def answer_claims(text: str) -> list[str]:
-    """Split answer clauses at semicolons as well as sentence endings."""
-    return [part for segment in text.split(";") for part in claims(segment)]
+    """Split answer clauses at semicolons and list markers."""
+    return [part for segment in text.split(";")
+            for part in _split_claims(segment, policy=False)]
 
 
 NUMBER = re.compile(r"[+-]?\d+(?:\.\d+)?")
@@ -166,7 +212,8 @@ def missing_required_facts(reference: str, answer: str, required_facts: list[str
     Matching uses the same normalization as the claim checker.
     """
     policy_tokens = {tokens(part) for part in claims(reference) if tokens(part)}
-    answer_tokens = {tokens(part) for part in answer_claims(answer) if tokens(part)}
+    answer_tokens = {tokens(part) for segment in answer.split(";")
+                     for part in claims(segment) if tokens(part)}
     seen = set()
     missing = []
     for fact in required_facts:
