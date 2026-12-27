@@ -29,9 +29,10 @@ class Verdict:
 
 
 def claims(text: str) -> list[str]:
-    """Split only at sentence endings; keep conditions with their claims."""
-    return [part.strip() for part in re.split(r"(?<=[.!?।])\s+", text)
-            if part.strip()]
+    """Split sentences and list items while keeping policy conditions together."""
+    items = re.split(r"(?m)^[ \t]*[-*\u2022][ \t]+", text)
+    return [part.strip() for item in items
+            for part in re.split(r"(?<=[.!?\u0964])\s+", item) if part.strip()]
 
 
 def answer_claims(text: str) -> list[str]:
